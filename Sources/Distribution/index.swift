@@ -17,6 +17,9 @@ public struct Artifact: Codable, Sendable, Hashable {
     /// `Bundle.module` looks for next to the executable `Bundle.main` names). A client links them
     /// into the same directory as the products, so they're found through the product's link.
     public let resources: [ProductName]
+    /// App bundles in `Applications/` (`Agentic.app`), installed into the user's Applications
+    /// folder rather than linked onto `PATH`.
+    public let apps: [ProductName]
     /// The oldest operating-system version the products run on.
     public let minimum: PlatformVersion?
 
@@ -38,12 +41,17 @@ public struct Artifact: Codable, Sendable, Hashable {
         products: [ProductName],
         links: [Link] = [],
         resources: [ProductName] = [],
+        apps: [ProductName] = [],
         minimum: PlatformVersion?
     ) throws(DistributionError) {
         guard !products.isEmpty else { throw .no_products(path) }
         for resource in resources where !resource.raw.hasSuffix(".bundle") {
             throw .resource_not_a_bundle(resource)
         }
+        for app in apps where !app.raw.hasSuffix(".app") {
+            throw .app_not_an_app(app)
+        }
+        guard Set(apps).count == apps.count else { throw .duplicate_names(path) }
         let names = products + links.map(\.name) + resources
         guard Set(names).count == names.count else { throw .duplicate_names(path) }
         for link in links where !products.contains(link.target) {
@@ -57,6 +65,7 @@ public struct Artifact: Codable, Sendable, Hashable {
         self.products = products
         self.links = links
         self.resources = resources
+        self.apps = apps
         self.minimum = minimum
     }
 
@@ -66,7 +75,7 @@ public struct Artifact: Codable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case platform, path, sha256, size, products, links, resources, minimum
+        case platform, path, sha256, size, products, links, resources, apps, minimum
     }
 
     public init(from decoder: Decoder) throws {
@@ -79,6 +88,7 @@ public struct Artifact: Codable, Sendable, Hashable {
             products: container.decode([ProductName].self, forKey: .products),
             links: container.decodeIfPresent([Link].self, forKey: .links) ?? [],
             resources: container.decodeIfPresent([ProductName].self, forKey: .resources) ?? [],
+            apps: container.decodeIfPresent([ProductName].self, forKey: .apps) ?? [],
             minimum: container.decodeIfPresent(PlatformVersion.self, forKey: .minimum)
         )
     }
@@ -92,6 +102,7 @@ public struct Artifact: Codable, Sendable, Hashable {
         try container.encode(products, forKey: .products)
         if !links.isEmpty { try container.encode(links, forKey: .links) }
         if !resources.isEmpty { try container.encode(resources, forKey: .resources) }
+        if !apps.isEmpty { try container.encode(apps, forKey: .apps) }
         try container.encodeIfPresent(minimum, forKey: .minimum)
     }
 }
@@ -405,6 +416,7 @@ public enum DistributionError: Error, Sendable, Equatable, LocalizedError {
     case malformed_latest_line(String)
     case empty_suite(ProjectName)
     case resource_not_a_bundle(ProductName)
+    case app_not_an_app(ProductName)
     case duplicate_suite_member(ProjectName)
     case duplicate_suites
     case suite_named_like_project(ProjectName)
@@ -426,6 +438,7 @@ public enum DistributionError: Error, Sendable, Equatable, LocalizedError {
         case .malformed_latest_line(let line): "Malformed latest line: '\(line)'."
         case .empty_suite(let name): "Suite \(name) has no projects."
         case .resource_not_a_bundle(let name): "Resource \(name) isn't a .bundle."
+        case .app_not_an_app(let name): "App \(name) isn't a .app."
         case .duplicate_suite_member(let name): "Suite \(name) lists a project twice."
         case .duplicate_suites: "The index lists a suite twice."
         case .suite_named_like_project(let name): "Suite \(name) has the name of a project; one name can't mean both."

@@ -144,6 +144,20 @@ extension DistributionFlowSuite {
                 try Expect.equal(try DistributionCoding.decode(Artifact.self, from: try DistributionCoding.encode(artifact)), artifact, "round trip")
                 let old = #"{"platform":"darwin-arm64","path":"a/1.0.0/a.tar.gz","sha256":"\#(digest)","size":1,"products":["a"]}"#
                 try Expect.equal(try DistributionCoding.decode(Artifact.self, from: Data(old.utf8)).resources, [], "no resources field")
+                let withApp = try Artifact(
+                    platform: .darwin_arm64,
+                    path: ArtifactPath("tool/1.0.0/tool-darwin-arm64.tar.gz"),
+                    sha256: SHA256Digest(digest),
+                    size: 1,
+                    products: [ProductName("tool")],
+                    apps: [ProductName("Tool.app")],
+                    minimum: nil
+                )
+                try Expect.equal(withApp.installedNames.map(\.raw), ["tool"], "apps don't go onto PATH")
+                try Expect.equal(try DistributionCoding.decode(Artifact.self, from: try DistributionCoding.encode(withApp)).apps.map(\.raw), ["Tool.app"], "apps round-trip")
+                try Expect.throwsError("an app that isn't a .app") {
+                    _ = try Artifact(platform: .darwin_arm64, path: ArtifactPath("a/b.tar.gz"), sha256: SHA256Digest(digest), size: 1, products: [ProductName("a")], apps: [ProductName("Tool")], minimum: nil)
+                }
                 try Expect.throwsError("a resource that isn't a bundle") {
                     _ = try Artifact(platform: .darwin_arm64, path: ArtifactPath("a/b.tar.gz"), sha256: SHA256Digest(digest), size: 1, products: [ProductName("a")], resources: [ProductName("data.txt")], minimum: nil)
                 }
