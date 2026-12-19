@@ -130,6 +130,25 @@ extension DistributionFlowSuite {
                 try Expect.throwsError("a member twice") { _ = try Suite(name: ProjectName("team"), summary: "", projects: [ProjectName("a"), ProjectName("a")]) }
             }
 
+            Step("resource bundles are installed names; old artifacts decode without them") {
+                let artifact = try Artifact(
+                    platform: .darwin_arm64,
+                    path: ArtifactPath("tool/1.0.0/tool-darwin-arm64.tar.gz"),
+                    sha256: SHA256Digest(digest),
+                    size: 1,
+                    products: [ProductName("tool")],
+                    resources: [ProductName("Kit_Kit.bundle")],
+                    minimum: nil
+                )
+                try Expect.equal(artifact.installedNames.map(\.raw), ["tool", "Kit_Kit.bundle"], "products, then bundles")
+                try Expect.equal(try DistributionCoding.decode(Artifact.self, from: try DistributionCoding.encode(artifact)), artifact, "round trip")
+                let old = #"{"platform":"darwin-arm64","path":"a/1.0.0/a.tar.gz","sha256":"\#(digest)","size":1,"products":["a"]}"#
+                try Expect.equal(try DistributionCoding.decode(Artifact.self, from: Data(old.utf8)).resources, [], "no resources field")
+                try Expect.throwsError("a resource that isn't a bundle") {
+                    _ = try Artifact(platform: .darwin_arm64, path: ArtifactPath("a/b.tar.gz"), sha256: SHA256Digest(digest), size: 1, products: [ProductName("a")], resources: [ProductName("data.txt")], minimum: nil)
+                }
+            }
+
             Step("latest per platform skips releases without that platform") {
                 let arm = try artifact("tool", "1.0.0", platform: .darwin_arm64)
                 let intel = try artifact("tool", "2.0.0", platform: .darwin_x86_64)

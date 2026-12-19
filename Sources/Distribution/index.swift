@@ -13,6 +13,10 @@ public struct Artifact: Codable, Sendable, Hashable {
     public let products: [ProductName]
     /// Extra names on `PATH` for a product (a short alias of a long tool name).
     public let links: [Link]
+    /// Resource bundles in `bin/` beside the products (`Package_Target.bundle`, what SwiftPM's
+    /// `Bundle.module` looks for next to the executable `Bundle.main` names). A client links them
+    /// into the same directory as the products, so they're found through the product's link.
+    public let resources: [ProductName]
     /// The oldest operating-system version the products run on.
     public let minimum: PlatformVersion?
 
@@ -33,10 +37,14 @@ public struct Artifact: Codable, Sendable, Hashable {
         size: Int,
         products: [ProductName],
         links: [Link] = [],
+        resources: [ProductName] = [],
         minimum: PlatformVersion?
     ) throws(DistributionError) {
         guard !products.isEmpty else { throw .no_products(path) }
-        let names = products + links.map(\.name)
+        for resource in resources where !resource.raw.hasSuffix(".bundle") {
+            throw .resource_not_a_bundle(resource)
+        }
+        let names = products + links.map(\.name) + resources
         guard Set(names).count == names.count else { throw .duplicate_names(path) }
         for link in links where !products.contains(link.target) {
             throw .link_without_target(link.name, link.target)
@@ -48,16 +56,17 @@ public struct Artifact: Codable, Sendable, Hashable {
         self.size = size
         self.products = products
         self.links = links
+        self.resources = resources
         self.minimum = minimum
     }
 
-    /// Every name the artifact puts on `PATH`: products, then links.
+    /// Every name the artifact puts in the bin directory: products, links, then resource bundles.
     public var installedNames: [ProductName] {
-        products + links.map(\.name)
+        products + links.map(\.name) + resources
     }
 
     private enum CodingKeys: String, CodingKey {
-        case platform, path, sha256, size, products, links, minimum
+        case platform, path, sha256, size, products, links, resources, minimum
     }
 
     public init(from decoder: Decoder) throws {
@@ -69,6 +78,7 @@ public struct Artifact: Codable, Sendable, Hashable {
             size: container.decode(Int.self, forKey: .size),
             products: container.decode([ProductName].self, forKey: .products),
             links: container.decodeIfPresent([Link].self, forKey: .links) ?? [],
+            resources: container.decodeIfPresent([ProductName].self, forKey: .resources) ?? [],
             minimum: container.decodeIfPresent(PlatformVersion.self, forKey: .minimum)
         )
     }
@@ -81,6 +91,7 @@ public struct Artifact: Codable, Sendable, Hashable {
         try container.encode(size, forKey: .size)
         try container.encode(products, forKey: .products)
         if !links.isEmpty { try container.encode(links, forKey: .links) }
+        if !resources.isEmpty { try container.encode(resources, forKey: .resources) }
         try container.encodeIfPresent(minimum, forKey: .minimum)
     }
 }
@@ -393,6 +404,7 @@ public enum DistributionError: Error, Sendable, Equatable, LocalizedError {
     case unsupported_schema(Int)
     case malformed_latest_line(String)
     case empty_suite(ProjectName)
+    case resource_not_a_bundle(ProductName)
     case duplicate_suite_member(ProjectName)
     case duplicate_suites
     case suite_named_like_project(ProjectName)
@@ -413,6 +425,7 @@ public enum DistributionError: Error, Sendable, Equatable, LocalizedError {
         case .unsupported_schema(let schema): "Index schema \(schema) isn't supported (this build reads \(DistributionIndex.currentSchema)); update the client."
         case .malformed_latest_line(let line): "Malformed latest line: '\(line)'."
         case .empty_suite(let name): "Suite \(name) has no projects."
+        case .resource_not_a_bundle(let name): "Resource \(name) isn't a .bundle."
         case .duplicate_suite_member(let name): "Suite \(name) lists a project twice."
         case .duplicate_suites: "The index lists a suite twice."
         case .suite_named_like_project(let name): "Suite \(name) has the name of a project; one name can't mean both."
