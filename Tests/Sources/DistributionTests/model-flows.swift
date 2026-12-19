@@ -168,6 +168,18 @@ extension DistributionFlowSuite {
                 }
             }
 
+            Step("release notes survive JSON; blank lines drop; old releases decode without them") {
+                let release = try Release(
+                    version: PublishedVersion("1.1.0"), commit: "abcdef0", published: Date(timeIntervalSince1970: 1_800_000_000),
+                    artifacts: [artifact("tool", "1.1.0")], notes: ["Faster startup", "  ", "Fix the --json flag\n"]
+                )
+                try Expect.equal(release.notes, ["Faster startup", "Fix the --json flag"], "trimmed, blanks dropped")
+                try Expect.equal(try DistributionCoding.decode(Release.self, from: try DistributionCoding.encode(release)), release, "round trip")
+                let old = try manifest("tool", "1.0.0").release
+                try Expect.false(String(decoding: try DistributionCoding.encode(old), as: UTF8.self).contains("notes"), "no notes field when there are none")
+                try Expect.equal(old.notes, [], "decodes to none")
+            }
+
             Step("latest per platform skips releases without that platform") {
                 let arm = try artifact("tool", "1.0.0", platform: .darwin_arm64)
                 let intel = try artifact("tool", "2.0.0", platform: .darwin_x86_64)

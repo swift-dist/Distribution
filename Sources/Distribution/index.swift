@@ -115,12 +115,16 @@ public struct Release: Codable, Sendable, Hashable {
     public let published: Date
     /// Sorted by platform.
     public let artifacts: [Artifact]
+    /// What changed since the previous release: commit subjects, newest first. Empty for
+    /// releases published before notes existed.
+    public let notes: [String]
 
     public init(
         version: PublishedVersion,
         commit: String,
         published: Date,
-        artifacts: [Artifact]
+        artifacts: [Artifact],
+        notes: [String] = []
     ) throws(DistributionError) {
         guard !artifacts.isEmpty else { throw .no_artifacts(version) }
         let platforms = artifacts.map(\.platform)
@@ -132,6 +136,7 @@ public struct Release: Codable, Sendable, Hashable {
         self.commit = commit
         self.published = published
         self.artifacts = artifacts.sorted { $0.platform < $1.platform }
+        self.notes = notes.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }
 
     public func artifact(for platform: Platform) -> Artifact? {
@@ -139,7 +144,7 @@ public struct Release: Codable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, commit, published, artifacts
+        case version, commit, published, artifacts, notes
     }
 
     public init(from decoder: Decoder) throws {
@@ -148,7 +153,8 @@ public struct Release: Codable, Sendable, Hashable {
             version: container.decode(PublishedVersion.self, forKey: .version),
             commit: container.decode(String.self, forKey: .commit),
             published: container.decode(Date.self, forKey: .published),
-            artifacts: container.decode([Artifact].self, forKey: .artifacts)
+            artifacts: container.decode([Artifact].self, forKey: .artifacts),
+            notes: container.decodeIfPresent([String].self, forKey: .notes) ?? []
         )
     }
 
@@ -158,6 +164,7 @@ public struct Release: Codable, Sendable, Hashable {
         try container.encode(commit, forKey: .commit)
         try container.encode(published, forKey: .published)
         try container.encode(artifacts, forKey: .artifacts)
+        if !notes.isEmpty { try container.encode(notes, forKey: .notes) }
     }
 }
 
