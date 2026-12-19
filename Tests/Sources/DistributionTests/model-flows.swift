@@ -155,6 +155,11 @@ extension DistributionFlowSuite {
                 )
                 try Expect.equal(withApp.installedNames.map(\.raw), ["tool"], "apps don't go onto PATH")
                 try Expect.equal(try DistributionCoding.decode(Artifact.self, from: try DistributionCoding.encode(withApp)).apps.map(\.raw), ["Tool.app"], "apps round-trip")
+                let appOnly = try Artifact(platform: .darwin_arm64, path: ArtifactPath("a/b.tar.gz"), sha256: SHA256Digest(digest), size: 1, products: [], apps: [ProductName("A.app")], minimum: nil)
+                try Expect.equal(appOnly.products, [], "an app-only artifact")
+                try Expect.throwsError("neither products nor apps") {
+                    _ = try Artifact(platform: .darwin_arm64, path: ArtifactPath("a/b.tar.gz"), sha256: SHA256Digest(digest), size: 1, products: [], minimum: nil)
+                }
                 try Expect.throwsError("an app that isn't a .app") {
                     _ = try Artifact(platform: .darwin_arm64, path: ArtifactPath("a/b.tar.gz"), sha256: SHA256Digest(digest), size: 1, products: [ProductName("a")], apps: [ProductName("Tool")], minimum: nil)
                 }

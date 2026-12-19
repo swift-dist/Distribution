@@ -44,7 +44,7 @@ public struct Artifact: Codable, Sendable, Hashable {
         apps: [ProductName] = [],
         minimum: PlatformVersion?
     ) throws(DistributionError) {
-        guard !products.isEmpty else { throw .no_products(path) }
+        guard !products.isEmpty || !apps.isEmpty else { throw .no_products(path) }
         for resource in resources where !resource.raw.hasSuffix(".bundle") {
             throw .resource_not_a_bundle(resource)
         }
@@ -424,7 +424,7 @@ public enum DistributionError: Error, Sendable, Equatable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .no_products(let path): "\(path) has no products."
+        case .no_products(let path): "\(path) has no products and no apps."
         case .duplicate_names(let path): "\(path) installs one name twice (products and links must be distinct)."
         case .link_without_target(let name, let target): "Link \(name) points at \(target), which the artifact doesn't contain."
         case .negative_size(let path): "\(path) has a negative size."
