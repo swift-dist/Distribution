@@ -110,6 +110,26 @@ extension DistributionFlowSuite {
                 }
             }
 
+            Step("suites name published projects, survive JSON, and old indexes still decode") {
+                let manifests = [try manifest("offers", "1.0.0"), try manifest("client", "0.1.0")]
+                let team = try Suite(name: ProjectName("team"), summary: "Everyone", projects: [ProjectName("offers"), ProjectName("client")])
+                let index = try DistributionIndex.assemble(manifests, suites: [team], generated: Date(timeIntervalSince1970: 1_800_000_000))
+                try Expect.equal(index.suite(try ProjectName("team"))?.projects.map(\.raw), ["offers", "client"], "members in declared order")
+                try Expect.equal(try DistributionCoding.decode(DistributionIndex.self, from: try DistributionCoding.encode(index)), index, "round trip")
+
+                let old = #"{"schema":1,"generated":"2027-01-15T08:00:00Z","projects":[]}"#
+                try Expect.equal(try DistributionCoding.decode(DistributionIndex.self, from: Data(old.utf8)).suites, [], "an index without suites decodes")
+
+                try Expect.throwsError("a member that isn't published") {
+                    _ = try DistributionIndex.assemble(manifests, suites: [try Suite(name: ProjectName("team"), summary: "", projects: [ProjectName("missing")])], generated: Date())
+                }
+                try Expect.throwsError("a suite named like a project") {
+                    _ = try DistributionIndex.assemble(manifests, suites: [try Suite(name: ProjectName("offers"), summary: "", projects: [ProjectName("client")])], generated: Date())
+                }
+                try Expect.throwsError("an empty suite") { _ = try Suite(name: ProjectName("team"), summary: "", projects: []) }
+                try Expect.throwsError("a member twice") { _ = try Suite(name: ProjectName("team"), summary: "", projects: [ProjectName("a"), ProjectName("a")]) }
+            }
+
             Step("latest per platform skips releases without that platform") {
                 let arm = try artifact("tool", "1.0.0", platform: .darwin_arm64)
                 let intel = try artifact("tool", "2.0.0", platform: .darwin_x86_64)

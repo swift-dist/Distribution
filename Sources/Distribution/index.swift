@@ -201,8 +201,46 @@ public struct Project: Codable, Sendable, Hashable {
     }
 }
 
-/// `index.json` at the root of a distribution tree: every project, sorted by name. Never edited by hand:
-/// `assemble(_:generated:)` derives it from the release manifests in the tree.
+/// A named set of projects installed together (`depaix install hondenmeesters`). Its name
+/// shares the namespace of projects, so one name never means both.
+public struct Suite: Codable, Sendable, Hashable {
+    public let name: ProjectName
+    public let summary: String
+    /// In the order declared; each a project of the same index.
+    public let projects: [ProjectName]
+
+    public init(name: ProjectName, summary: String, projects: [ProjectName]) throws(DistributionError) {
+        guard !projects.isEmpty else { throw .empty_suite(name) }
+        guard Set(projects).count == projects.count else { throw .duplicate_suite_member(name) }
+        self.name = name
+        self.summary = summary
+        self.projects = projects
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case name, summary, projects
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            name: container.decode(ProjectName.self, forKey: .name),
+            summary: container.decodeIfPresent(String.self, forKey: .summary) ?? "",
+            projects: container.decode([ProjectName].self, forKey: .projects)
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(name, forKey: .name)
+        try container.encode(summary, forKey: .summary)
+        try container.encode(projects, forKey: .projects)
+    }
+}
+
+/// `index.json` at the root of a distribution tree: every project and suite, sorted by name.
+/// Never edited by hand: `assemble(_:suites:generated:)` derives it from the release manifests
+/// in the tree and the publisher's suite declarations.
 public struct DistributionIndex: Codable, Sendable, Hashable {
     public static let currentSchema = 1
     public static let fileName = "index.json"
@@ -210,23 +248,39 @@ public struct DistributionIndex: Codable, Sendable, Hashable {
     public let schema: Int
     public let generated: Date
     public let projects: [Project]
+    /// Added within schema 1: clients that predate suites ignore the field.
+    public let suites: [Suite]
 
-    public init(generated: Date, projects: [Project]) throws(DistributionError) {
+    public init(generated: Date, projects: [Project], suites: [Suite] = []) throws(DistributionError) {
         let names = projects.map(\.name)
         guard Set(names).count == names.count else { throw .duplicate_projects }
+        let suiteNames = suites.map(\.name)
+        guard Set(suiteNames).count == suiteNames.count else { throw .duplicate_suites }
+        for suite in suites {
+            guard !names.contains(suite.name) else { throw .suite_named_like_project(suite.name) }
+            for member in suite.projects where !names.contains(member) {
+                throw .suite_member_unpublished(suite.name, member)
+            }
+        }
         schema = Self.currentSchema
         self.generated = generated
         self.projects = projects.sorted { $0.name < $1.name }
+        self.suites = suites.sorted { $0.name < $1.name }
     }
 
     public func project(_ name: ProjectName) -> Project? {
         projects.first { $0.name == name }
     }
 
+    public func suite(_ name: ProjectName) -> Suite? {
+        suites.first { $0.name == name }
+    }
+
     /// The index for a set of release manifests: one project per name, its summary and kind
     /// from its newest release.
     public static func assemble(
         _ manifests: [ReleaseManifest],
+        suites: [Suite] = [],
         generated: Date
     ) throws(DistributionError) -> DistributionIndex {
         var byName: [ProjectName: [ReleaseManifest]] = [:]
@@ -243,11 +297,11 @@ public struct DistributionIndex: Codable, Sendable, Hashable {
                 releases: group.map(\.release)
             ))
         }
-        return try DistributionIndex(generated: generated, projects: projects)
+        return try DistributionIndex(generated: generated, projects: projects, suites: suites)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schema, generated, projects
+        case schema, generated, projects, suites
     }
 
     public init(from decoder: Decoder) throws {
@@ -256,7 +310,8 @@ public struct DistributionIndex: Codable, Sendable, Hashable {
         guard schema == Self.currentSchema else { throw DistributionError.unsupported_schema(schema) }
         try self.init(
             generated: container.decode(Date.self, forKey: .generated),
-            projects: container.decode([Project].self, forKey: .projects)
+            projects: container.decode([Project].self, forKey: .projects),
+            suites: container.decodeIfPresent([Suite].self, forKey: .suites) ?? []
         )
     }
 
@@ -265,6 +320,7 @@ public struct DistributionIndex: Codable, Sendable, Hashable {
         try container.encode(schema, forKey: .schema)
         try container.encode(generated, forKey: .generated)
         try container.encode(projects, forKey: .projects)
+        try container.encode(suites, forKey: .suites)
     }
 }
 
@@ -336,6 +392,11 @@ public enum DistributionError: Error, Sendable, Equatable, LocalizedError {
     case duplicate_projects
     case unsupported_schema(Int)
     case malformed_latest_line(String)
+    case empty_suite(ProjectName)
+    case duplicate_suite_member(ProjectName)
+    case duplicate_suites
+    case suite_named_like_project(ProjectName)
+    case suite_member_unpublished(ProjectName, ProjectName)
 
     public var errorDescription: String? {
         switch self {
@@ -351,6 +412,11 @@ public enum DistributionError: Error, Sendable, Equatable, LocalizedError {
         case .duplicate_projects: "The index lists a project twice."
         case .unsupported_schema(let schema): "Index schema \(schema) isn't supported (this build reads \(DistributionIndex.currentSchema)); update the client."
         case .malformed_latest_line(let line): "Malformed latest line: '\(line)'."
+        case .empty_suite(let name): "Suite \(name) has no projects."
+        case .duplicate_suite_member(let name): "Suite \(name) lists a project twice."
+        case .duplicate_suites: "The index lists a suite twice."
+        case .suite_named_like_project(let name): "Suite \(name) has the name of a project; one name can't mean both."
+        case .suite_member_unpublished(let suite, let member): "Suite \(suite) lists \(member), which isn't published."
         }
     }
 }
