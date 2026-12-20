@@ -118,13 +118,17 @@ public struct Release: Codable, Sendable, Hashable {
     /// What changed since the previous release: commit subjects, newest first. Empty for
     /// releases published before notes existed.
     public let notes: [String]
+    /// Products with a manual (`<product> help --json`), stored as `manual/<product>.json` in the
+    /// release directory. Sorted; empty for releases without manuals.
+    public let manuals: [ProductName]
 
     public init(
         version: PublishedVersion,
         commit: String,
         published: Date,
         artifacts: [Artifact],
-        notes: [String] = []
+        notes: [String] = [],
+        manuals: [ProductName] = []
     ) throws(DistributionError) {
         guard !artifacts.isEmpty else { throw .no_artifacts(version) }
         let platforms = artifacts.map(\.platform)
@@ -137,6 +141,7 @@ public struct Release: Codable, Sendable, Hashable {
         self.published = published
         self.artifacts = artifacts.sorted { $0.platform < $1.platform }
         self.notes = notes.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        self.manuals = Array(Set(manuals)).sorted()
     }
 
     public func artifact(for platform: Platform) -> Artifact? {
@@ -144,7 +149,7 @@ public struct Release: Codable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, commit, published, artifacts, notes
+        case version, commit, published, artifacts, notes, manuals
     }
 
     public init(from decoder: Decoder) throws {
@@ -154,7 +159,8 @@ public struct Release: Codable, Sendable, Hashable {
             commit: container.decode(String.self, forKey: .commit),
             published: container.decode(Date.self, forKey: .published),
             artifacts: container.decode([Artifact].self, forKey: .artifacts),
-            notes: container.decodeIfPresent([String].self, forKey: .notes) ?? []
+            notes: container.decodeIfPresent([String].self, forKey: .notes) ?? [],
+            manuals: container.decodeIfPresent([ProductName].self, forKey: .manuals) ?? []
         )
     }
 
@@ -165,6 +171,7 @@ public struct Release: Codable, Sendable, Hashable {
         try container.encode(published, forKey: .published)
         try container.encode(artifacts, forKey: .artifacts)
         if !notes.isEmpty { try container.encode(notes, forKey: .notes) }
+        if !manuals.isEmpty { try container.encode(manuals, forKey: .manuals) }
     }
 }
 
@@ -374,6 +381,12 @@ public struct ReleaseManifest: Codable, Sendable, Hashable {
     public static func directory(project: ProjectName, version: PublishedVersion) -> ArtifactPath {
         // Both components are valid path components by their own invariants.
         try! ArtifactPath("\(project.raw)/\(version.raw)")
+    }
+
+    /// Where a product's manual is: `<project>/<version>/manual/<product>.json`.
+    public static func manualPath(project: ProjectName, version: PublishedVersion, product: ProductName) -> ArtifactPath {
+        // Every component is a valid path component by its own invariant.
+        try! ArtifactPath("\(directory(project: project, version: version).raw)/manual/\(product.raw).json")
     }
 
     /// The archive name for a platform: `<project>-<platform>.tar.gz`.
