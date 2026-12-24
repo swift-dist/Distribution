@@ -17,6 +17,9 @@ public struct Artifact: Codable, Sendable, Hashable {
     /// `Bundle.module` looks for next to the executable `Bundle.main` names). A client links them
     /// into the same directory as the products, so they're found through the product's link.
     public let resources: [ProductName]
+    /// Executables in `bin/` that a client installs only when asked to, with the resource bundles
+    /// only they load. Clients that predate extras ignore the field.
+    public let extras: [ProductName]
     /// App bundles in `Applications/` (`Agentic.app`), installed into the user's Applications
     /// folder rather than linked onto `PATH`.
     public let apps: [ProductName]
@@ -43,6 +46,7 @@ public struct Artifact: Codable, Sendable, Hashable {
         products: [ProductName],
         links: [Link] = [],
         resources: [ProductName] = [],
+        extras: [ProductName] = [],
         apps: [ProductName] = [],
         hooks: [InstallHook] = [],
         minimum: PlatformVersion?
@@ -55,7 +59,7 @@ public struct Artifact: Codable, Sendable, Hashable {
             throw .app_not_an_app(app)
         }
         guard Set(apps).count == apps.count else { throw .duplicate_names(path) }
-        let names = products + links.map(\.name) + resources
+        let names = products + links.map(\.name) + resources + extras
         guard Set(names).count == names.count else { throw .duplicate_names(path) }
         for link in links where !products.contains(link.target) {
             throw .link_without_target(link.name, link.target)
@@ -68,18 +72,25 @@ public struct Artifact: Codable, Sendable, Hashable {
         self.products = products
         self.links = links
         self.resources = resources
+        self.extras = extras
         self.apps = apps
         self.hooks = InstallHook.allCases.filter(hooks.contains)
         self.minimum = minimum
     }
 
-    /// Every name the artifact puts in the bin directory: products, links, then resource bundles.
+    /// The extras that are commands, without their resource bundles.
+    public var extraProducts: [ProductName] {
+        extras.filter { !$0.raw.hasSuffix(".bundle") }
+    }
+
+    /// Every name the artifact puts in the bin directory by itself: products, links, then
+    /// resource bundles. Extras come on top, for those who ask.
     public var installedNames: [ProductName] {
         products + links.map(\.name) + resources
     }
 
     private enum CodingKeys: String, CodingKey {
-        case platform, path, sha256, size, products, links, resources, apps, hooks, minimum
+        case platform, path, sha256, size, products, links, resources, extras, apps, hooks, minimum
     }
 
     public init(from decoder: Decoder) throws {
@@ -92,6 +103,7 @@ public struct Artifact: Codable, Sendable, Hashable {
             products: container.decode([ProductName].self, forKey: .products),
             links: container.decodeIfPresent([Link].self, forKey: .links) ?? [],
             resources: container.decodeIfPresent([ProductName].self, forKey: .resources) ?? [],
+            extras: container.decodeIfPresent([ProductName].self, forKey: .extras) ?? [],
             apps: container.decodeIfPresent([ProductName].self, forKey: .apps) ?? [],
             // a hook this build doesn't know is left out: one release can't make the index unreadable
             hooks: (container.decodeIfPresent([String].self, forKey: .hooks) ?? []).compactMap(InstallHook.init(rawValue:)),
@@ -108,6 +120,7 @@ public struct Artifact: Codable, Sendable, Hashable {
         try container.encode(products, forKey: .products)
         if !links.isEmpty { try container.encode(links, forKey: .links) }
         if !resources.isEmpty { try container.encode(resources, forKey: .resources) }
+        if !extras.isEmpty { try container.encode(extras, forKey: .extras) }
         if !apps.isEmpty { try container.encode(apps, forKey: .apps) }
         if !hooks.isEmpty { try container.encode(hooks, forKey: .hooks) }
         try container.encodeIfPresent(minimum, forKey: .minimum)
@@ -452,7 +465,7 @@ public enum DistributionError: Error, Sendable, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .no_products(let path): "\(path) has no products and no apps."
-        case .duplicate_names(let path): "\(path) installs one name twice (products and links must be distinct)."
+        case .duplicate_names(let path): "\(path) installs one name twice (products, links and extras must be distinct)."
         case .link_without_target(let name, let target): "Link \(name) points at \(target), which the artifact doesn't contain."
         case .negative_size(let path): "\(path) has a negative size."
         case .no_artifacts(let version): "Release \(version) has no artifacts."

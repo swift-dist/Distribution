@@ -168,6 +168,22 @@ extension DistributionFlowSuite {
                 }
             }
 
+            Step("extras survive JSON, aren't installed names, and can't repeat a product; old artifacts have none") {
+                func artifact(products: [String], extras: [String]) throws -> Artifact {
+                    try Artifact(
+                        platform: .darwin_arm64, path: ArtifactPath("tool/1.0.0/tool-darwin-arm64.tar.gz"), sha256: SHA256Digest(digest), size: 1,
+                        products: products.map { try ProductName($0) }, extras: extras.map { try ProductName($0) }, minimum: nil
+                    )
+                }
+                let extra = try artifact(products: ["tool"], extras: ["helper", "Kit_Kit.bundle"])
+                try Expect.equal(extra.installedNames.map(\.raw), ["tool"], "not installed by themselves")
+                try Expect.equal(extra.extraProducts.map(\.raw), ["helper"], "the commands among them")
+                try Expect.equal(try DistributionCoding.decode(Artifact.self, from: try DistributionCoding.encode(extra)), extra, "round trip")
+                try Expect.throwsError("a product again") { _ = try artifact(products: ["tool"], extras: ["tool"]) }
+                let old = #"{"platform":"darwin-arm64","path":"a/1.0.0/a.tar.gz","sha256":"\#(digest)","size":1,"products":["a"]}"#
+                try Expect.equal(try DistributionCoding.decode(Artifact.self, from: Data(old.utf8)).extras, [], "no extras field")
+            }
+
             Step("hooks survive JSON in running order; old artifacts have none; unknown ones are left out") {
                 let hooked = try Artifact(
                     platform: .darwin_arm64, path: ArtifactPath("tool/1.0.0/tool-darwin-arm64.tar.gz"), sha256: SHA256Digest(digest), size: 1,
