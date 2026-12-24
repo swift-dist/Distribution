@@ -168,6 +168,19 @@ extension DistributionFlowSuite {
                 }
             }
 
+            Step("hooks survive JSON in running order; old artifacts have none; unknown ones are left out") {
+                let hooked = try Artifact(
+                    platform: .darwin_arm64, path: ArtifactPath("tool/1.0.0/tool-darwin-arm64.tar.gz"), sha256: SHA256Digest(digest), size: 1,
+                    products: [ProductName("tool")], hooks: [.after, .before, .after], minimum: nil
+                )
+                try Expect.equal(hooked.hooks, [.before, .after], "running order, once each")
+                try Expect.equal(try DistributionCoding.decode(Artifact.self, from: try DistributionCoding.encode(hooked)), hooked, "round trip")
+                let fields = #""platform":"darwin-arm64","path":"a/1.0.0/a.tar.gz","sha256":"\#(digest)","size":1,"products":["a"]"#
+                try Expect.equal(try DistributionCoding.decode(Artifact.self, from: Data("{\(fields)}".utf8)).hooks, [], "no hooks field")
+                let later = #"{\#(fields),"hooks":["after","sometime"]}"#
+                try Expect.equal(try DistributionCoding.decode(Artifact.self, from: Data(later.utf8)).hooks, [.after], "an unknown hook")
+            }
+
             Step("release notes survive JSON; blank lines drop; old releases decode without them") {
                 let release = try Release(
                     version: PublishedVersion("1.1.0"), commit: "abcdef0", published: Date(timeIntervalSince1970: 1_800_000_000),

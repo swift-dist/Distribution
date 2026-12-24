@@ -20,6 +20,8 @@ public struct Artifact: Codable, Sendable, Hashable {
     /// App bundles in `Applications/` (`Agentic.app`), installed into the user's Applications
     /// folder rather than linked onto `PATH`.
     public let apps: [ProductName]
+    /// The scripts the archive carries for the installing machine, in running order.
+    public let hooks: [InstallHook]
     /// The oldest operating-system version the products run on.
     public let minimum: PlatformVersion?
 
@@ -42,6 +44,7 @@ public struct Artifact: Codable, Sendable, Hashable {
         links: [Link] = [],
         resources: [ProductName] = [],
         apps: [ProductName] = [],
+        hooks: [InstallHook] = [],
         minimum: PlatformVersion?
     ) throws(DistributionError) {
         guard !products.isEmpty || !apps.isEmpty else { throw .no_products(path) }
@@ -66,6 +69,7 @@ public struct Artifact: Codable, Sendable, Hashable {
         self.links = links
         self.resources = resources
         self.apps = apps
+        self.hooks = InstallHook.allCases.filter(hooks.contains)
         self.minimum = minimum
     }
 
@@ -75,7 +79,7 @@ public struct Artifact: Codable, Sendable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case platform, path, sha256, size, products, links, resources, apps, minimum
+        case platform, path, sha256, size, products, links, resources, apps, hooks, minimum
     }
 
     public init(from decoder: Decoder) throws {
@@ -89,6 +93,8 @@ public struct Artifact: Codable, Sendable, Hashable {
             links: container.decodeIfPresent([Link].self, forKey: .links) ?? [],
             resources: container.decodeIfPresent([ProductName].self, forKey: .resources) ?? [],
             apps: container.decodeIfPresent([ProductName].self, forKey: .apps) ?? [],
+            // a hook this build doesn't know is left out: one release can't make the index unreadable
+            hooks: (container.decodeIfPresent([String].self, forKey: .hooks) ?? []).compactMap(InstallHook.init(rawValue:)),
             minimum: container.decodeIfPresent(PlatformVersion.self, forKey: .minimum)
         )
     }
@@ -103,6 +109,7 @@ public struct Artifact: Codable, Sendable, Hashable {
         if !links.isEmpty { try container.encode(links, forKey: .links) }
         if !resources.isEmpty { try container.encode(resources, forKey: .resources) }
         if !apps.isEmpty { try container.encode(apps, forKey: .apps) }
+        if !hooks.isEmpty { try container.encode(hooks, forKey: .hooks) }
         try container.encodeIfPresent(minimum, forKey: .minimum)
     }
 }
