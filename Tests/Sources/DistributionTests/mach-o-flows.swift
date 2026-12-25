@@ -4,8 +4,8 @@ import Readers
 import TestFlows
 
 extension DistributionFlowSuite {
-    static var machOFlow: TestFlow {
-        TestFlow("mach-o", tags: ["mach-o"]) {
+    static var machOFlow: Test {
+        Test("mach-o", tags: ["mach-o"]) {
             Step("a thin arm64 executable yields its platform, minimum, libraries and run paths") {
                 let image = try MachOImage(parsing: SyntheticMachO.thin(
                     minimum: 0x001A_0000,
@@ -75,8 +75,8 @@ extension DistributionFlowSuite {
         }
     }
 
-    static var artifactCheckFlow: TestFlow {
-        TestFlow("artifact-check", tags: ["mach-o", "publish"]) {
+    static var artifactCheckFlow: Test {
+        Test("artifact-check", tags: ["mach-o", "publish"]) {
             let requirements = ArtifactCheck.Requirements(platform: .darwin_arm64, minimum: PlatformVersion(major: 26))
 
             Step("a clean binary for macOS 13 passes for a floor of 26") {

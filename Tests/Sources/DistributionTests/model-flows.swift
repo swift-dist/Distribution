@@ -3,8 +3,8 @@ import Foundation
 import TestFlows
 
 extension DistributionFlowSuite {
-    static var invariantsFlow: TestFlow {
-        TestFlow("invariants", tags: ["model"]) {
+    static var invariantsFlow: Test {
+        Test("invariants", tags: ["model"]) {
             Step("project names are lowercase directory names") {
                 try Expect.equal(try ProjectName("offers").raw, "offers", "plain name")
                 try Expect.equal(try ProjectName("swift-build_manager2").raw, "swift-build_manager2", "dash, underscore, digit")
@@ -56,8 +56,8 @@ extension DistributionFlowSuite {
         }
     }
 
-    static var indexFlow: TestFlow {
-        TestFlow("index", tags: ["model"]) {
+    static var indexFlow: Test {
+        Test("index", tags: ["model"]) {
             Step("an index assembles from release manifests, newest summary wins") {
                 let index = try DistributionIndex.assemble(
                     [
@@ -245,8 +245,8 @@ extension DistributionFlowSuite {
         }
     }
 
-    static var latestFlow: TestFlow {
-        TestFlow("latest", tags: ["model"]) {
+    static var latestFlow: Test {
+        Test("latest", tags: ["model"]) {
             Step("latest lines round-trip and refuse garbage") {
                 let project = try Project(
                     name: ProjectName("client"),
